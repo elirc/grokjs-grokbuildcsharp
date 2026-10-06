@@ -6,6 +6,30 @@
 
 This document proposes new features and provides a detailed, educational implementation plan. Each feature includes why it matters for a junior developer, a step-by-step plan, learning objectives, and common pitfalls.
 
+> **Status 2026-10-06:** Nothing in sections 1–5 is implemented. The baseline is the single-file Minimal API in `backend/Program.cs` plus two frontend files, and it does not build yet (see README). Do section 0 first.
+
+---
+
+## 0. Make the Baseline Build and Behave (do this first)
+
+Every feature below assumes a working CRUD app. These exercises come straight from gaps in the current code.
+
+**0.1 Make it compile.**
+Goal: create `backend/backend.csproj` (`Microsoft.NET.Sdk.Web`, plus `Microsoft.EntityFrameworkCore` and `Npgsql.EntityFrameworkCore.PostgreSQL`). Delete the `using grokbuildcsharps.Backend.Data;` line, and keep one `TaskItem`: either the one in `Models/` or the one in `Program.cs`, not both.
+**Check:** `dotnet build backend` exits 0, and `grep -rn "class TaskItem" backend` prints one line.
+
+**0.2 Give it a database.**
+Goal: add `appsettings.Development.json` with a `ConnectionStrings:DefaultConnection` that points at the compose Postgres (`Host=localhost;Port=5432;Database=grokbuildcsharp;Username=postgres;Password=postgres`), then add an initial migration (`dotnet ef migrations add Init`).
+**Check:** after `docker compose up -d` and `dotnet ef database update`, `curl http://localhost:5000/api/tasks` returns `{"data":[]}`. If it doesn't, compare the port with `API_BASE` in `frontend/src/api/tasks.ts`.
+
+**0.3 Fix the "Complete" button wiping data.**
+Goal: `TasksPage.tsx` toggles completion by sending only `{ completed: true }`. The `PUT` handler binds that body to a whole `TaskItem` and copies every field, so `Title` becomes `""` and `Description`/`DueDate` become `null`. Fix it by adding `PATCH /api/tasks/{id}` that takes a DTO with nullable fields and applies only the ones that were sent, then pointing `updateTask` at it.
+**Check:** create a task with a title and description, click Complete, then `GET /api/tasks/{id}`. The title and description are unchanged and `completed` is `true`.
+
+**0.4 Stop binding the entity directly.**
+Goal: `POST` accepts a `TaskItem`, so a client can send `id` or `createdAt`. Introduce a `CreateTaskDto(string Title, string? Description, DateTime? DueDate)` and map it to the entity.
+**Check:** `POST /api/tasks` with `{"title":"x","id":999}` creates a task whose id is not 999.
+
 ---
 
 ## 1. User Authentication & Authorization (JWT + Role-based)
@@ -35,8 +59,8 @@ Real applications require users to authenticate. This is one of the highest-leve
    - Generate and validate JWT tokens
 
 3. **Authorization**
-   - Use `[Authorize]` attribute on controllers/endpoints
-   - Create policies for roles (e.g., `[Authorize(Policy = "AdminOnly")]`)
+   - This app uses Minimal APIs, so protect endpoints with `.RequireAuthorization()` (or a route group: `app.MapGroup("/api/tasks").RequireAuthorization()`). `[Authorize]` is the controller-style equivalent
+   - Create policies for roles (e.g., `.RequireAuthorization("AdminOnly")`)
    - Use `IAuthorizationHandler` for more complex rules
 
 4. **Endpoints**
@@ -157,7 +181,7 @@ Most real business apps need to handle documents or images. This introduces new 
 ### Detailed Implementation Plan
 
 #### Backend
-1. Add `TaskAttachment` entity (linked to `Task`)
+1. Add `TaskAttachment` entity (linked to `TaskItem`)
 2. Create an endpoint `POST /api/tasks/{id}/attachments`
 3. Use `IFormFile` and stream the file to disk or cloud storage
 4. Return metadata (filename, size, url)
